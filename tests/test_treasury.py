@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from treasury import portfolio, metrics, liquidity, reconcile, present_value, CASH
+from treasury import portfolio, metrics, liquidity, reconcile, present_value, CASH, bootstrapped_curve, rate_tree, tree_price, holding_period_return, CURVE, TENORS
 
 class TreasuryTests(unittest.TestCase):
     def test_zero_coupon(self):
@@ -28,6 +28,24 @@ class TreasuryTests(unittest.TestCase):
         self.assertAlmostEqual(m["nav"],CASH+p.MV.sum())
         self.assertAlmostEqual(m["dv01"],p.DV01.sum())
         self.assertGreater(m["duration"],0)
+    def test_curve_bootstrap_and_lattice(self):
+        yields=np.interp([12,24,36],TENORS,CURVE)
+        d,z,f=bootstrapped_curve(yields)
+        for i,y in enumerate(yields/100):
+            self.assertAlmostEqual(100*(y*sum(d[:i+1])+d[i]),100)
+        for vol in (0,.15,.4):
+            price,_=tree_price(rate_tree(yields,vol),yields[-1])
+            self.assertAlmostEqual(price,100,places=8)
+        self.assertAlmostEqual((1+z[1])**2,(1+z[0])*(1+f[1]))
+    def test_holding_period_return(self):
+        self.assertAlmostEqual(holding_period_return(3,3,3),.03)
+    def test_convexity(self):
+        p=portfolio()
+        self.assertTrue((p.Convexity>0).all())
+        change=portfolio(200,0).StressPnL.sum()
+        linear=-p.DV01.sum()*200
+        second=linear+.5*(p.MV*p.Convexity).sum()*.02**2
+        self.assertLess(abs(second-change),abs(linear-change))
     def test_live_controls(self):
         from streamlit.testing.v1 import AppTest
         from pathlib import Path
@@ -42,3 +60,4 @@ class TreasuryTests(unittest.TestCase):
         self.assertEqual(metric("Open reconciliation breaks"),"1")
 
 if __name__=="__main__":unittest.main()
+
